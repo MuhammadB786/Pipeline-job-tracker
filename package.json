@@ -1,0 +1,1 @@
+{"dependencies":{},"description":"A job application tracker with a follow-up engine that shows its work: every automated run leaves a step-by-step, retryable trail.","engines":{"node":">=22"},"license":"MIT","main":"server.js","name":"job-tracker-shows-its-work","scripts":{"start":"node server.js"},"version":"1.0.0"}
