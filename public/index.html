@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pipeline — Job Tracker That Shows Its Work</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">▤</div>
+    <div>
+      <h1>Pipeline</h1>
+      <p class="tagline">A job tracker that <strong>shows its work</strong> — every automated run leaves a trail you can inspect and retry.</p>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="dashboard">Dashboard</button>
+    <button class="tab" data-view="how">How it works</button>
+    <button class="tab" data-view="followups">Follow-ups <span id="draft-count" class="badge hidden">0</span></button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============================ DASHBOARD ============================ -->
+  <section id="view-dashboard" class="view active">
+    <div class="stats" id="stats"></div>
+
+    <div class="panel scan-panel">
+      <div>
+        <h2>Follow-up engine</h2>
+        <p class="muted">Scans every application, flags the ones waiting <strong>7+ days</strong> with no response, and drafts a follow-up for each. Every step of the run is recorded on the <em>How it works</em> page.</p>
+      </div>
+      <button id="run-scan" class="btn primary big">▶ Run follow-up scan</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Applications</h2>
+        <button id="toggle-add" class="btn">+ Add application</button>
+      </div>
+      <form id="app-form" class="app-form hidden">
+        <input type="hidden" id="f-id">
+        <label>Company *<input id="f-company" required placeholder="e.g. Northwind Labs"></label>
+        <label>Role<input id="f-role" placeholder="e.g. Software Engineering Intern"></label>
+        <label>Stage
+          <select id="f-stage">
+            <option>Saved</option><option>Applied</option><option>Interviewing</option><option>Offer</option><option>Rejected</option>
+          </select>
+        </label>
+        <label>Date applied<input id="f-date" type="date"></label>
+        <label>Last activity<input id="f-activity" type="date"></label>
+        <label class="wide">Notes<input id="f-notes" placeholder="Optional"></label>
+        <div class="form-actions">
+          <button type="submit" class="btn primary">Save application</button>
+          <button type="button" id="cancel-form" class="btn ghost">Cancel</button>
+        </div>
+      </form>
+      <div class="table-wrap">
+        <table id="apps-table">
+          <thead><tr><th>Company</th><th>Role</th><th>Stage</th><th>Applied</th><th>Last activity</th><th>Waiting</th><th></th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="no-apps" class="muted hidden">No applications yet — add your first one above.</p>
+    </div>
+  </section>
+
+  <!-- =========================== HOW IT WORKS =========================== -->
+  <section id="view-how" class="view">
+    <div class="panel">
+      <h2>How it works</h2>
+      <p>When you run a follow-up scan, the engine moves through five steps. Each step is written to the database with its inputs, outputs, timestamps and result — nothing happens off the record. If a step fails, you can <strong>retry just that step</strong> from its trail entry below; the retry re-executes the step and records its own attempt in the same trail.</p>
+      <p class="rule-callout">Follow-up rule: an application is due when its stage is <code>Applied</code> and it has had <code>no activity for 7+ days</code>.</p>
+
+      <div class="diagram-wrap">
+        <svg id="diagram" viewBox="0 0 1180 150" role="img" aria-label="Pipeline diagram: Load applications, Check follow-up rules, Flag due applications, Draft follow-ups, Save results">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"></path>
+            </marker>
+          </defs>
+          <g class="node" data-step="load">
+            <rect x="5" y="35" width="200" height="80" rx="12"></rect>
+            <text class="node-title" x="105" y="70" text-anchor="middle">1 · Load</text>
+            <text class="node-sub" x="105" y="92" text-anchor="middle">applications from DB</text>
+          </g>
+          <line x1="210" y1="75" x2="240" y2="75" class="edge" marker-end="url(#arrow)"></line>
+          <g class="node" data-step="rules">
+            <rect x="245" y="35" width="200" height="80" rx="12"></rect>
+            <text class="node-title" x="345" y="70" text-anchor="middle">2 · Check rules</text>
+            <text class="node-sub" x="345" y="92" text-anchor="middle">Applied + 7 days quiet</text>
+          </g>
+          <line x1="450" y1="75" x2="480" y2="75" class="edge" marker-end="url(#arrow)"></line>
+          <g class="node" data-step="flag">
+            <rect x="485" y="35" width="200" height="80" rx="12"></rect>
+            <text class="node-title" x="585" y="70" text-anchor="middle">3 · Flag due</text>
+            <text class="node-sub" x="585" y="92" text-anchor="middle">mark applications due</text>
+          </g>
+          <line x1="690" y1="75" x2="720" y2="75" class="edge" marker-end="url(#arrow)"></line>
+          <g class="node" data-step="draft">
+            <rect x="725" y="35" width="200" height="80" rx="12"></rect>
+            <text class="node-title" x="825" y="70" text-anchor="middle">4 · Draft</text>
+            <text class="node-sub" x="825" y="92" text-anchor="middle">write follow-up messages</text>
+          </g>
+          <line x1="930" y1="75" x2="960" y2="75" class="edge" marker-end="url(#arrow)"></line>
+          <g class="node" data-step="save">
+            <rect x="965" y="35" width="200" height="80" rx="12"></rect>
+            <text class="node-title" x="1065" y="70" text-anchor="middle">5 · Save results</text>
+            <text class="node-sub" x="1065" y="92" text-anchor="middle">drafts + this trail</text>
+          </g>
+        </svg>
+        <p class="diagram-legend muted">Node colours reflect the most recent run: <span class="dot ok"></span> succeeded · <span class="dot bad"></span> failed · <span class="dot idle"></span> not run yet</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Run history — the trail</h2>
+        <button id="run-scan-2" class="btn primary">▶ Run follow-up scan</button>
+      </div>
+      <div id="runs"></div>
+      <p id="no-runs" class="muted hidden">No runs yet. Run a follow-up scan and its step-by-step trail will appear here.</p>
+    </div>
+  </section>
+
+  <!-- ============================ FOLLOW-UPS ============================ -->
+  <section id="view-followups" class="view">
+    <div class="panel">
+      <h2>Drafted follow-ups</h2>
+      <p class="muted">Messages the engine drafted for applications that waited too long. Copy one, paste it into your email or the employer's portal, and send it. Drafts marked <strong>needs manual completion</strong> were recovered by a retry and are missing a detail (called out inside the draft) — fill it in before sending.</p>
+      <div id="drafts"></div>
+      <p id="no-drafts" class="muted hidden">No drafts yet — run a follow-up scan from the Dashboard.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="muted center">Pipeline · Node.js + SQLite · Runs entirely locally — your data never leaves this machine.</footer>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
