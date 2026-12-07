@@ -1,100 +1,161 @@
 # Pipeline — a job tracker that shows its work
 
-A job application tracker with a built-in **follow-up engine** — and a twist:
-the app *shows its work*. Every automated run is broken into steps that are
-recorded in the database with timestamps, input/output counts and results, so
-you can inspect exactly what the automation did, and **retry any step that
-failed**.
+**Track every application, let the follow-up engine chase the stale ones — and audit every step it took.**
+
+Pipeline is a local-first job application tracker with a built-in follow-up
+engine. Plenty of apps can *store* your applications; Pipeline also *works*
+them — it scans for applications that have gone quiet, flags them, and drafts
+the follow-up messages — and, unusually, it **shows its work**: every
+automated run is recorded as a step-by-step trail in the database, so you can
+see exactly what the automation did, why, and what it produced. If a step
+fails, you can **retry just that step** from its trail entry.
 
 Built for Handshake Skills Studio's *"Build an App that Shows Its Work"*
 mission (job tracker variant).
 
-## What it does
+## The problem
 
-- **Dashboard** — track applications (company, role, stage: Saved / Applied /
-  Interviewing / Offer / Rejected, date applied, last activity), with
-  add / edit / delete and a stats row (total, awaiting response, interviews,
-  flagged due).
-- **Follow-up engine** — one click runs a scan that:
-  1. loads all applications from the database,
-  2. applies the follow-up rule — *stage is `Applied` and no activity for
-     7+ days*,
-  3. flags the applications that are due,
-  4. drafts a personalised follow-up message for each one,
-  5. saves the drafts — and the full trail of the run itself.
-- **Follow-ups view** — every drafted message, ready to copy and send.
+A serious job search means dozens of applications in flight at once. The
+tracking is easy; the failure mode is quieter: an application you sent two
+weeks ago gets no reply, and because nothing reminds you, the follow-up
+email — often the thing that revives it — never gets written. Spreadsheets
+don't chase anyone, and generic "AI assistants" that do act on your behalf
+rarely show you what they actually did.
 
-## How the "shows its work" trail works
+Pipeline's answer: a small, honest automation. One rule, applied on demand,
+with a complete audit trail and a recovery path when something goes wrong.
 
-Each scan creates a **run** made of five **steps** (Load → Check rules →
-Flag due → Draft → Save). Every step is a database row storing:
+## Features
 
-- status (`success` / `failed`), start and finish timestamps,
-- how many records went in and came out,
-- a plain-language message describing what happened,
-- a JSON detail payload (the rule that was applied, per-application
-  evaluations, which drafts were created, which items failed and why),
-- an **attempts log**, so retries are part of the record too.
+- **Application tracker (full CRUD)** — company, role, stage
+  (`Saved → Applied → Interviewing → Offer → Rejected`), date applied, last
+  activity, notes, and a live "days waiting" column. Stats row up top:
+  total applications, awaiting response, interviewing, flagged due.
+- **Follow-up engine** — one click runs a scan that finds applications whose
+  stage is `Applied` with **no activity for 7+ days**, flags them as due,
+  and drafts a personalised follow-up message for each.
+- **The run trail ("shows its work")** — every scan is a *run* of five
+  recorded steps. Each step stores its status, timestamps, input/output
+  counts, a plain-language message, a JSON detail payload (including the
+  per-application rule evaluations), and an attempts log. The *How it
+  works* page renders the pipeline as a diagram — nodes coloured by the
+  latest run's results — above the full expandable trail history.
+- **Per-step retry** — a failed step gets a **Retry this step** button.
+  Retrying re-executes only that step from its stored context, appends the
+  new attempt to the same trail entry, and recomputes the run's status.
+  Nothing is silently rewritten: the failure stays in the record.
+- **Follow-ups inbox** — every drafted message in one view, with a copy
+  button; drafts recovered by a retry are flagged
+  **"needs manual completion"** with the missing detail called out inside
+  the message itself.
+- **SQLite persistence** — applications, runs, steps, and drafts all live
+  in a real database (`node:sqlite`), with a transparent JSON-file fallback
+  if the SQLite module is unavailable.
+- **Zero dependencies, fully offline** — Node.js standard library only;
+  no build step, no CDN, no accounts, no telemetry. Your data never leaves
+  your machine.
 
-The *How it works* page draws the pipeline as a diagram (nodes coloured by the
-latest run's results) and lists every run with its expandable step-by-step
-trail.
+## Screenshots
 
-## How retry works
+The dashboard — eight fictional sample applications, three flagged due:
 
-If a step fails, its trail entry gets a **Retry this step** button. Retrying
-re-executes *only that step*, using the context stored in its detail payload,
-and appends the new attempt to the step's attempts log. The run's overall
-status is then recomputed.
+![Dashboard](screenshots-sample/dashboard.png)
 
-The seeded data demonstrates this end-to-end: one sample application
-(**Fernway Media**) is deliberately missing its role title, so the Draft step
-fails validation on it ("role title is missing, so the message cannot be
-personalised") while the other drafts succeed. Retrying the Draft step
-recovers it: the engine generates the draft anyway, clearly flagged
-**"needs manual completion"** with the gap called out inside the message, and
-the step — and the run — end in success. Fixing the underlying data (adding
-the role on the Dashboard) also works: the next scan drafts it normally.
+The *How it works* page after a real scan + retry — the diagram is green and
+the trail shows the Draft step's failed first attempt and its successful
+retry:
 
-## Running it
+![How it works — the run trail](screenshots-sample/how-it-works.png)
+
+The Follow-ups view — two ready drafts and the recovered Fernway Media
+draft, flagged for manual completion:
+
+![Drafted follow-ups](screenshots-sample/followups.png)
+
+## Architecture — how it works
+
+```
+server.js   HTTP server + JSON API (Node standard library only)
+engine.js   the follow-up engine: scan pipeline, step recording, retry
+db.js       data layer — SQLite via node:sqlite, JSON-file fallback, seeding
+public/     index.html · styles.css · app.js  (dashboard / how / follow-ups)
+data/       the database file, created on first run
+```
+
+### The five-step pipeline
+
+Every scan (`POST /api/scan`) executes five steps, in order:
+
+| # | Step | What it does |
+|---|------|--------------|
+| 1 | **Load applications** | Reads every application from the database. |
+| 2 | **Check follow-up rules** | Evaluates the rule — `stage = "Applied" AND days since last activity >= 7` — against each application, recording every individual evaluation (stage, days waiting, verdict) in the step's detail payload. |
+| 3 | **Flag due applications** | Writes the `follow_up_due` flag for the matches; the dashboard highlights them. |
+| 4 | **Draft follow-ups** | Generates a personalised follow-up message per due application. Drafting is *validated*: a record missing its role title fails validation for that item (see retry, below). Drafts are regenerated fresh on each scan — no duplicates. |
+| 5 | **Save results** | Confirms the drafts and the complete trail of the run itself are persisted, and writes the run summary. |
+
+### The trail
+
+A **run** row holds the overall status (`success` /
+`completed_with_failures`) and a human summary. Each **step** row holds:
+
+- `status`, `started_at`, `finished_at`
+- `input_count` / `output_count` — how many records went in and came out
+- `message` — a plain-language account of what happened
+- `detail` — a JSON payload: the rule applied, per-application evaluations,
+  which drafts were created, which items failed and why
+- an **attempts log** inside `detail`, so the initial attempt and every
+  retry are all part of the permanent record
+
+Failure handling is deliberately conservative: if an early step (Load,
+Check rules, Flag) fails, the dependent steps are recorded as *skipped —
+failed, with the reason stated* — never faked as successes. A Draft failure
+doesn't block Save: partial results are still persisted.
+
+### Retry mechanics
+
+`POST /api/steps/:id/retry` only accepts steps whose status is `failed`
+(anything else gets a `400`). For the Draft step, retry re-processes just
+the items that failed, in **recovery mode**: instead of failing validation
+again, it produces the draft anyway — clearly flagged
+`needs_manual` — with the gap called out in the message body
+(`[ROLE TITLE MISSING]` in the subject, a `[BEFORE SENDING: …]` note in the
+text). The step's attempts log gains a `retry → success` entry, its counts
+are updated, the Save step's counts are refreshed so the trail stays
+internally consistent, and the run's status is recomputed.
+
+The seeded sample data demonstrates the whole arc end-to-end: **Fernway
+Media** is deliberately missing its role title, so a first scan ends
+`completed_with_failures` (3 due, 2 drafts, Draft step failed) — one retry
+recovers the third draft and flips the run to `success`. Fixing the data
+instead (adding the role on the dashboard) also works: the next scan drafts
+it normally.
+
+## Tech stack
+
+- **Node.js ≥ 22**, zero npm dependencies
+- **SQLite** via the built-in `node:sqlite` module; identical data layer
+  over a JSON file as fallback (`GET /api/meta` reports the active backend)
+- **Vanilla HTML/CSS/JS** frontend — no framework, no build step
+- Seed data: 8 fictional sample applications with varied stages and dates,
+  created on first run only
+
+## Run it locally
 
 ```bash
 npm start          # or: node server.js
 ```
 
-Then open http://localhost:3000 (port configurable via `PORT`).
-No dependencies to install — the server uses only the Node.js standard
-library.
+Open http://localhost:3000 — the port is configurable via `PORT`
+(e.g. `PORT=8080 npm start`). Nothing to install.
 
-**Replit:** import the project (or upload `job-tracker-app.zip`), and it runs
-with `node server.js` (see `.replit`); the app listens on `PORT` when set.
-
-## Tech
-
-- **Node.js** (≥ 22), zero npm dependencies.
-- **Database:** SQLite via the built-in `node:sqlite` module. If that module
-  is unavailable, `db.js` transparently falls back to the same data layer
-  over a JSON file (`data/jobtracker.json`) — the API and behaviour are
-  identical either way; the active backend is shown by `GET /api/meta`.
-- **Frontend:** vanilla HTML/CSS/JS, no build step, no external requests —
-  works fully offline.
-- **Seed data:** 8 fictional sample applications (Northwind Labs, Bluepeak
-  Systems, …) with varied stages and dates, created on first run only.
-
-## Project layout
-
-```
-server.js        HTTP server + JSON API (no dependencies)
-engine.js        the follow-up engine: scan pipeline, step recording, retry
-db.js            data layer (node:sqlite, JSON-file fallback) + seed data
-public/          index.html · styles.css · app.js (the three views)
-data/            the database file (created on first run)
-```
+**Replit:** import the project (or upload `job-tracker-app.zip`); it runs
+with `node server.js` (see `.replit`) and listens on `PORT` when set.
 
 ## API (JSON)
 
 | Method | Route | Purpose |
-| --- | --- | --- |
+| ------ | ----- | ------- |
 | GET | `/api/apps` | list applications + stats |
 | POST | `/api/apps` | add an application |
 | PUT / DELETE | `/api/apps/:id` | edit / delete an application |
@@ -103,3 +164,32 @@ data/            the database file (created on first run)
 | POST | `/api/steps/:id/retry` | retry one failed step |
 | GET | `/api/drafts` | all drafted follow-ups |
 | GET | `/api/meta` | active DB backend + the follow-up rule |
+
+## Testing
+
+Verified end-to-end against the running server (see `TESTING.md` for the
+full record):
+
+- **Seed & scan** — first run seeds the 8 sample applications; a scan flags
+  exactly the 3 that match the rule and drafts for them.
+- **Failure path** — the Draft step fails on the record with the missing
+  role title while the other drafts succeed; the run ends
+  `completed_with_failures` with the reason recorded in the trail.
+- **Retry** — retrying the failed step recovers the missing draft (flagged
+  `needs_manual`), appends the attempt to the log, and flips the run to
+  `success`; retrying a non-failed step is rejected with `400`.
+- **CRUD & repeat scans** — add/edit/delete verified; a second scan
+  regenerates drafts with no duplicates.
+- **Browser QA** — all three views rendered and inspected in headless
+  Chrome (one hash-navigation bug found and fixed along the way).
+
+## Future work
+
+- **Email import** — parse application-confirmation emails so new
+  applications add themselves (the natural next step: the tracker's input
+  becomes automatic, the engine's trail covers ingestion too).
+- Per-application follow-up cadence (a second nudge at 14 days, escalating
+  tone), and a "mark follow-up sent" action that resets the clock.
+- Saved filters and search on the dashboard; CSV export of the trail.
+- Optional multi-user mode with authentication — deliberately out of scope
+  for a local-first tool today.

@@ -10,15 +10,22 @@ const path = require('path');
 const DATA_DIR = path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
+/* Dataset selection: default is the fictional sample seed. `SEED=real`
+ * loads the user's real application process (see seed-real.js) into a
+ * SEPARATE database file, so the sample demo database is never touched. */
+const DATASET = process.env.SEED === 'real' ? 'real' : 'sample';
+const DB_BASENAME = DATASET === 'real' ? 'jobtracker-real' : 'jobtracker';
+
 let impl;
 try {
   const { DatabaseSync } = require('node:sqlite');
-  impl = makeSqliteImpl(new DatabaseSync(path.join(DATA_DIR, 'jobtracker.db')));
+  impl = makeSqliteImpl(new DatabaseSync(path.join(DATA_DIR, `${DB_BASENAME}.db`)));
   impl.backend = 'sqlite (node:sqlite)';
 } catch (err) {
-  impl = makeJsonImpl(path.join(DATA_DIR, 'jobtracker.json'));
+  impl = makeJsonImpl(path.join(DATA_DIR, `${DB_BASENAME}.json`));
   impl.backend = 'json-file fallback';
 }
+impl.dataset = DATASET;
 
 /* ------------------------------- SQLite impl ------------------------------ */
 function makeSqliteImpl(db) {
@@ -140,6 +147,11 @@ function daysAgo(n) {
 
 function seedIfEmpty() {
   if (impl.countApps() > 0) return;
+  if (DATASET === 'real') {
+    const { realApplications } = require('./seed-real');
+    for (const s of realApplications) impl.createApp(s);
+    return;
+  }
   const samples = [
     { company: 'Northwind Labs',       role: 'Software Engineering Intern', stage: 'Applied',     date_applied: daysAgo(16), last_activity: daysAgo(16), notes: 'Referred by a classmate.' },
     { company: 'Bluepeak Systems',     role: 'Data Analyst Intern',         stage: 'Applied',     date_applied: daysAgo(11), last_activity: daysAgo(11), notes: 'Met the team at a virtual career fair.' },

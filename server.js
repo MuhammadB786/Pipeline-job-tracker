@@ -45,7 +45,7 @@ const server = http.createServer(async (req, res) => {
   try {
     /* ------------------------------- API -------------------------------- */
     if (p === '/api/meta') {
-      return sendJson(res, 200, { backend: db.backend, followUpDays: engine.FOLLOW_UP_DAYS, rule: engine.RULE_TEXT });
+      return sendJson(res, 200, { backend: db.backend, dataset: db.dataset, followUpDays: engine.FOLLOW_UP_DAYS, rule: engine.RULE_TEXT });
     }
     if (p === '/api/apps' && req.method === 'GET') {
       const apps = db.listApps();
@@ -101,5 +101,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Job Tracker (Shows Its Work) listening on http://localhost:${PORT} — database: ${db.backend}`);
+  console.log(`Job Tracker (Shows Its Work) listening on http://localhost:${PORT} — database: ${db.backend}, dataset: ${db.dataset}`);
 });
