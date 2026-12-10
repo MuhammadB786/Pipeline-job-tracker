@@ -6,6 +6,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { makeDocImpl, sampleApplications } = require('./db-core');
 
 const DATA_DIR = path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -112,39 +113,13 @@ function makeSqliteImpl(db) {
 
 /* ----------------------------- JSON-file impl ----------------------------- */
 function makeJsonImpl(file) {
-  let data = { applications: [], runs: [], run_steps: [], drafts: [], seq: { applications: 1, runs: 1, run_steps: 1, drafts: 1 } };
-  if (fs.existsSync(file)) { try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* start fresh */ } }
-  const save = () => fs.writeFileSync(file, JSON.stringify(data, null, 2));
-  const byId = (table, id) => data[table].find((r) => r.id === Number(id));
-  return {
-    listApps: () => [...data.applications],
-    getApp: (id) => byId('applications', id),
-    createApp: (a) => { const id = data.seq.applications++; data.applications.push({ id, follow_up_due: 0, role: '', date_applied: '', last_activity: '', notes: '', ...a }); save(); return id; },
-    updateApp: (id, a) => { Object.assign(byId('applications', id), a); save(); },
-    deleteApp: (id) => { data.applications = data.applications.filter((r) => r.id !== Number(id)); data.drafts = data.drafts.filter((d) => d.application_id !== Number(id)); save(); },
-    setDue: (id, due) => { byId('applications', id).follow_up_due = due ? 1 : 0; save(); },
-    createRun: (startedAt) => { const id = data.seq.runs++; data.runs.push({ id, started_at: startedAt, finished_at: '', status: 'running', summary: '' }); save(); return id; },
-    updateRun: (id, fields) => { Object.assign(byId('runs', id), fields); save(); },
-    getRun: (id) => byId('runs', id),
-    listRuns: () => [...data.runs].sort((a, b) => b.id - a.id),
-    createStep: (runId, key, name) => { const id = data.seq.run_steps++; data.run_steps.push({ id, run_id: Number(runId), step_key: key, step_name: name, status: 'pending', started_at: '', finished_at: '', input_count: 0, output_count: 0, message: '', detail: '{}', retry_count: 0 }); save(); return id; },
-    updateStep: (id, fields) => { Object.assign(byId('run_steps', id), fields); save(); },
-    getStep: (id) => byId('run_steps', id),
-    listSteps: (runId) => data.run_steps.filter((s) => s.run_id === Number(runId)),
-    createDraft: (d) => { const id = data.seq.drafts++; data.drafts.push({ id, ...d }); save(); return id; },
-    listDrafts: () => [...data.drafts].sort((a, b) => b.id - a.id).map((d) => { const app = byId('applications', d.application_id) || {}; return { ...d, company: app.company || '(deleted)', role: app.role || '' }; }),
-    deleteDraftsForApp: (appId) => { data.drafts = data.drafts.filter((d) => d.application_id !== Number(appId)); save(); },
-    countApps: () => data.applications.length,
-  };
+  return makeDocImpl(
+    () => { if (!fs.existsSync(file)) return null; try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; /* start fresh */ } },
+    (data) => fs.writeFileSync(file, JSON.stringify(data, null, 2)),
+  );
 }
 
 /* --------------------------------- Seed ----------------------------------- */
-function daysAgo(n) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
-}
-
 function seedIfEmpty() {
   if (impl.countApps() > 0) return;
   if (DATASET === 'real') {
@@ -152,18 +127,7 @@ function seedIfEmpty() {
     for (const s of realApplications) impl.createApp(s);
     return;
   }
-  const samples = [
-    { company: 'Northwind Labs',       role: 'Software Engineering Intern', stage: 'Applied',     date_applied: daysAgo(16), last_activity: daysAgo(16), notes: 'Referred by a classmate.' },
-    { company: 'Bluepeak Systems',     role: 'Data Analyst Intern',         stage: 'Applied',     date_applied: daysAgo(11), last_activity: daysAgo(11), notes: 'Met the team at a virtual career fair.' },
-    { company: 'Harbor & Finch',       role: 'IT Support Intern',           stage: 'Interviewing', date_applied: daysAgo(26), last_activity: daysAgo(3),  notes: 'Phone screen done; panel interview next.' },
-    { company: 'Copperline Health',    role: 'QA Engineering Intern',       stage: 'Applied',     date_applied: daysAgo(2),  last_activity: daysAgo(2),  notes: 'Applied via company site.' },
-    // Deliberately incomplete record: no role title. The draft step will fail
-    // validation on this one so the retry path can be demonstrated end-to-end.
-    { company: 'Fernway Media',        role: '',                            stage: 'Applied',     date_applied: daysAgo(18), last_activity: daysAgo(18), notes: 'Role title was not captured when this was saved.' },
-    { company: 'Solstice Robotics',    role: 'Machine Learning Intern',     stage: 'Offer',       date_applied: daysAgo(39), last_activity: daysAgo(5),  notes: 'Offer received; deciding this week.' },
-    { company: 'Marble Peak Outfitters', role: 'Business Analyst Intern',   stage: 'Rejected',    date_applied: daysAgo(34), last_activity: daysAgo(15), notes: 'Position filled; asked to stay in touch.' },
-    { company: 'Juniper Cloud Co',     role: 'DevOps Intern',               stage: 'Saved',       date_applied: '',           last_activity: daysAgo(1),  notes: 'Posting closes soon; apply this week.' },
-  ];
+  const samples = sampleApplications();
   for (const s of samples) impl.createApp(s);
 }
 

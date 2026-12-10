@@ -152,6 +152,18 @@ Open http://localhost:3000 — the port is configurable via `PORT`
 **Replit:** import the project (or upload `job-tracker-app.zip`); it runs
 with `node server.js` (see `.replit`) and listens on `PORT` when set.
 
+## Static demo (no server)
+
+```bash
+npm run build:demo   # writes dist/
+```
+
+`dist/` is a static copy of the app for hosts without a Node server, such as
+Vercel or GitHub Pages. It bundles the same `engine.js` and `routes.js` the
+server uses, but stores data in the visitor's browser (`localStorage`), so
+each visitor gets a private copy of the sample data. A banner offers a
+**Reset sample data** button.
+
 ## API (JSON)
 
 | Method | Route | Purpose |

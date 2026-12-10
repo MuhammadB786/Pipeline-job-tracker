@@ -1,6 +1,12 @@
 'use strict';
 const $ = (sel) => document.querySelector(sel);
 const api = async (method, url, body) => {
+  // Static demo build: answer from the in-browser engine instead of a server.
+  if (window.PipelineDemo) {
+    const { status, body: data } = window.PipelineDemo.request(method, url, body ? JSON.parse(JSON.stringify(body)) : undefined);
+    if (status >= 400) throw new Error(data.error || `Request failed (${status})`);
+    return JSON.parse(JSON.stringify(data));
+  }
   const res = await fetch(url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
